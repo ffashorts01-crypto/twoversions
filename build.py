@@ -446,7 +446,7 @@ def head(lang, key, title, desc, og_type='website', ld=(), robots='index,follow,
     if og_type == 'article':
         h += ['<meta property="article:published_time" content="%s">' % CUR_PUB[0], '<meta property="article:modified_time" content="%s">' % CUR_MOD[0]]
     h += ['<meta name="theme-color" content="#f5f5f2" media="(prefers-color-scheme: light)">', '<meta name="theme-color" content="#111317" media="(prefers-color-scheme: dark)">',
-          '<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">', THEME_INIT,
+          '<link rel="icon" href="/favicon.ico" sizes="any">', '<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">', THEME_INIT,
           STYLE_TAG]
     h += [jsonld(x) for x in ld]
     h.append(analytics_block())
@@ -1638,7 +1638,7 @@ def build_root():
            '<meta name="robots" content="index,follow">\n<link rel="canonical" href="%s">\n%s<link rel="alternate" hreflang="x-default" href="%s">\n'
            '<meta property="og:type" content="website">\n<meta property="og:site_name" content="%s">\n<meta property="og:title" content="%s">\n<meta property="og:description" content="%s">\n<meta property="og:url" content="%s">\n'
            '<meta property="og:image" content="%s">\n<meta name="twitter:card" content="summary_large_image">\n<meta name="twitter:title" content="%s">\n<meta name="twitter:description" content="%s">\n<meta name="twitter:image" content="%s">\n'
-           '<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">\n%s\n%s\n%s\n%s\n</head>\n<body>\n'
+           '<link rel="icon" href="/favicon.ico" sizes="any">\n<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">\n%s\n%s\n%s\n%s\n</head>\n<body>\n'
            '<main id="main" style="max-width:760px;margin:8vh auto;padding:0 16px"><h1>%s</h1>\n<p class="lede">%s</p>\n<nav class="pick" aria-label="Language">%s</nav>\n</main>\n'
            '<script>(function(){try{var p=localStorage.getItem("lang");if(!/^(ru|uk|en)$/.test(p||"")){var n=(navigator.language||"").slice(0,2).toLowerCase();p=/^(ru|uk|en)$/.test(n)?n:""}'
            'if(p)location.replace("/"+p+"/")}catch(e){}})()</script>\n</body>\n</html>\n') % (
