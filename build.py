@@ -1720,7 +1720,8 @@ def build_tg_feed():
 
 def build_redirects():
     """/assets/redirects.json: old URL -> new URL (301) for cards merged into another card (duplicates; pipeline/dedup.py and the
-    clustering merge pass). Applied by functions/_middleware.js only when the static file is missing (404), so live pages always win."""
+    clustering merge pass). functions/_middleware.js applies these on GET/HEAD to the apex host before static files, so a leftover
+    HTML copy of a merged card still 301s. Any such leftover files are also removed from this build (live slugs are never in the map)."""
     try: data = json.load(open(os.path.join(HERE, 'data', 'cards_auto.json'), encoding='utf-8'))
     except (OSError, ValueError): data = {}
     live = {ev['slug'] for ev in EV}
@@ -1729,7 +1730,12 @@ def build_redirects():
         if frm in live or to not in live: continue
         for lang in LANGS: m[path(lang, ('event', frm))] = path(lang, ('event', to))
     write('/assets/redirects.json', json.dumps(m, ensure_ascii=False, sort_keys=True, separators=(',', ':')))
-    print('redirects: %d merged-card URLs -> main card' % len(m))
+    n = 0
+    for pth in m:
+        fp = os.path.join(OUT, pth.lstrip('/'), 'index.html')
+        if os.path.isfile(fp):
+            os.remove(fp); n += 1
+    print('redirects: %d merged-card URLs -> main card%s' % (len(m), ('; removed %d leftover HTML pages' % n) if n else ''))
 
 def main():
     nq = NQ

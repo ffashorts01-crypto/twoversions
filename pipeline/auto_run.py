@@ -40,13 +40,17 @@ def snapshot():
             if f.endswith('.html'):
                 p = os.path.join(d, f)
                 with open(p, 'rb') as fh: h[os.path.relpath(p, PUB)] = hashlib.sha1(fh.read()).hexdigest()
+    # Hash middleware so a functions-only change still triggers wrangler deploy (HTML hashes alone would skip it).
+    mw = os.path.join(ROOT, 'functions', '_middleware.js')
+    if os.path.isfile(mw):
+        with open(mw, 'rb') as fh: h['//functions/_middleware.js'] = hashlib.sha1(fh.read()).hexdigest()
     return h
 
 def changed_urls(before, after, base):
     urls = []
     for rel, hv in after.items():
         if before.get(rel) == hv: continue
-        if rel in ('404.html',): continue
+        if rel in ('404.html',) or rel.startswith('//'): continue
         path = '/' + rel.replace(os.sep, '/')
         path = path[:-len('index.html')] if path.endswith('/index.html') or path == '/index.html' else path
         urls.append(base + path)
@@ -121,10 +125,11 @@ def main():
     if rc != 0: say('build.py failed -- nothing deployed'); return 2
     after = snapshot()
     urls = changed_urls(before, after, base)
-    say('changed pages: %d' % len(urls))
+    force = any(k.startswith('//') and before.get(k) != v for k, v in after.items())
+    say('changed pages: %d%s' % (len(urls), ' (plus functions)' if force else ''))
     deployed = False
     if not a.no_deploy and not urls and not os.path.exists(manifest): urls = ['%s/' % base]   # first run: make sure the site is deployed once
-    if not a.no_deploy and urls:
+    if not a.no_deploy and (urls or force):
         _cfd = '/workspace/cfdeploy'
         _cfw = _cfd + '/node_modules/.bin/wrangler'
         wr = os.environ.get('WRANGLER', _cfw if os.path.exists(_cfw) else 'npx --yes wrangler@3')
@@ -142,7 +147,7 @@ def main():
             try: st = urllib.request.urlopen(urllib.request.Request(base + '/ru/', headers={'User-Agent': 'Mozilla/5.0 (twoversions auto_run live check)'}), timeout=30).status   # CF blocks the Python-urllib UA (403)
             except Exception as e: st = getattr(e, 'code', type(e).__name__)
             say('live check %s/ru/ -> %s' % (base, st))
-            if not a.no_indexnow: indexnow(urls, base)
+            if not a.no_indexnow and urls: indexnow(urls, base)
             if st == 200 and not a.no_deploy:          # Telegram channel posts only once the new pages are live; never fails the run
                 try:
                     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
