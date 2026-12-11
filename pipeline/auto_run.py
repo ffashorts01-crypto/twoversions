@@ -97,7 +97,8 @@ def main():
     t0 = time.time(); code = 0
     manifest = os.path.join(DATA, 'page_hashes.json')
     before = snapshot()
-    if not before and os.path.exists(manifest):          # fresh checkout (GitHub Actions): compare with the last deployed build
+    # fresh checkout (GitHub Actions): public/ is empty, but snapshot() still holds the middleware hash, so test for HTML pages
+    if not any(not k.startswith('//') for k in before) and os.path.exists(manifest):   # compare with the last deployed build
         before = json.load(open(manifest))
     args = [sys.executable, 'update.py', '--no-build']
     if a.skip_collect: args.append('--skip-collect')
