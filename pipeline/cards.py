@@ -19,9 +19,32 @@ WITHHOLD_TEXT = {  # reason code -> human text (English, for logs and the public
     'translation': 'translation checks failed', 'model_uncertain': 'model reported high uncertainty', 'budget': 'budget cap reached before the card was built',
     'merged': 'merged into another event', 'sol_cap': 'per-run cap of expensive-model events reached',
     'roundup_member': 'included in a daily roundup card',
+    'one_sided': 'covered by only one source group (no second side and no independent outlet); no standalone page for new events',
 }
 HOLD_HOURS = float(os.environ.get('ONE_SIDED_HOLD_HOURS', '6'))          # one-sided new events wait this long for the other side
 ROUNDUP_REFRESH_HOURS = float(os.environ.get('ROUNDUP_REFRESH_HOURS', '6'))
+
+def _weak_gate_since():
+    """Weak-card gate start (aware datetime): env WEAK_GATE_SINCE, else first line of data/weak_gate_since.txt; None = gate off.
+    Only events CREATED at/after this moment are gated; every card that was ever published stays exactly as it is."""
+    v = os.environ.get('WEAK_GATE_SINCE')
+    if v is None:
+        try: v = open(os.path.join(DATA, 'weak_gate_since.txt'), encoding='utf-8').readline().strip()
+        except OSError: v = ''
+    if not v: return None
+    try:
+        t = dt.datetime.fromisoformat(v)
+        return t if t.tzinfo else t.replace(tzinfo=BERLIN)
+    except ValueError: return None
+WEAK_GATE_SINCE = _weak_gate_since()
+
+def weak_gate_applies(e, old):
+    """True for a NEW event (created after the gate start, never published before) that must show >= 2 source groups to get a page."""
+    if not WEAK_GATE_SINCE or (old and old['first_published']): return False
+    try: created = dt.datetime.fromisoformat(e['created'])
+    except (TypeError, ValueError): return False
+    if created.tzinfo is None: created = created.replace(tzinfo=BERLIN)
+    return created >= WEAK_GATE_SINCE
 
 def one_sided(grps):
     """Exactly one of the two war sides (ru / ua) is present (independent outlets do not count as a side)."""
@@ -62,6 +85,14 @@ def process_event(db, llm, eid, sol_budget):
         return 'withheld'
     rup = roundup.is_roundup(db, eid)
     now = dt.datetime.now(BERLIN)
+    # --- weak-card gate (2026-12-11): a NEW event covered by a single source group (only ru, only ua) has no comparison and half the text of a
+    # normal card; it gets no page. Stored as 'withheld' (cheap: no LLM call); when new articles bring a second group the input hash changes
+    # and the event is evaluated again, so it becomes a normal card automatically. Roundups and editor cards are exempt.
+    gate = not rup and not editor_old and weak_gate_applies(e, old)
+    if gate and len({r['grp'] for r in rel}) < 2:
+        log.info('event %d weak (one source group %s, %d articles): no standalone page: %s', eid, '+'.join(sorted({r['grp'] for r in rel})), len(rel), (e['title'] or '')[:70])
+        _store(db, eid, h, 'withheld', ['one_sided'], None, None, '', e)
+        return 'weak'
     # --- point 1: a NEW event reported by only one war side waits up to HOLD_HOURS for the other side (nothing stored, re-checked every run)
     if not rup and not editor_old and not (old and old['first_published']) and one_sided({r['grp'] for r in rel}):
         try: created = dt.datetime.fromisoformat(e['created'])
@@ -109,6 +140,7 @@ def process_event(db, llm, eid, sol_budget):
     if any(p.startswith(('bad title', 'diverge missing', 'no side summaries')) or 'summary missing' in p or 'group without articles' in p or 'English words' in p or 'not Russian' in p or 'summary too long' in p for p in probs): reasons.append('llm_output_invalid')
     if fl['ungrounded'] >= CFG.get('MAX_UNGROUNDED', 1): reasons.append('numbers_ungrounded')   # same rule as tools/editor_import.py
     if fl['uncertainty'] == 'high': reasons.append('model_uncertain')
+    if gate and sum(1 for g in ('ru', 'ua', 'ind') if card['sides'][g]['summary']) < 2: reasons.append('one_sided')   # safety net: the written card ended up with one side only
     reasons = list(dict.fromkeys(reasons))
     if reasons:
         _store(db, eid, h, 'withheld', reasons, None, dict(flags=fl, problems=probs), '+'.join(res['path']), e, card=card); return 'withheld'

@@ -1,0 +1,3 @@
+2026-12-11T00:00:00+01:00
+# Weak-card gate start (Europe/Berlin). Events created at/after this moment that are covered by only ONE source group (ru / ua / ind) get no standalone page (status withheld, reason one_sided, no LLM spend).
+# Cards already published are never touched. Env WEAK_GATE_SINCE overrides; empty value disables the gate.

@@ -9,6 +9,7 @@ REASON_TEXT = {   # withheld / withdrawn reason codes -> (ru, uk, en)
  'llm_output_invalid': ('ответ модели неполон или некорректен', 'відповідь моделі неповна або некоректна', 'the model output was incomplete or invalid'),
  'translation': ('не прошла проверка перевода', 'не пройшла перевірка перекладу', 'the translation check failed'),
  'model_uncertain': ('модель сообщила о высокой неуверенности', 'модель повідомила про високу невпевненість', 'the model reported high uncertainty'),
+ 'one_sided': ('событие освещает только одна группа источников (нет второй стороны и независимых СМИ), отдельная страница не создаётся', 'подію висвітлює лише одна група джерел (немає другої сторони й незалежних ЗМІ), окрема сторінка не створюється', 'only one source group covers the event (no second side, no independent outlet), so no standalone page is created'),
  'merged': ('событие объединено с другим', 'подію об’єднано з іншою', 'merged into another event'),
  'budget': ('достигнут лимит расходов на обработку', 'досягнуто ліміту витрат на обробку', 'the processing budget cap was reached'),
  'manual': ('ошибка подтверждена после сообщения читателя', 'помилку підтверджено після повідомлення читача', 'an error was confirmed after a reader report'),
