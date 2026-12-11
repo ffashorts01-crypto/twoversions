@@ -361,13 +361,24 @@ def export(db):
     return meta
 
 def redirects(db, pub_slugs):
-    """[from_slug, to_slug] for every once-published card that was merged into another event: the merged_into chain is
-    followed to the event whose card is published now (point 5: merged duplicates answer with a 301 instead of a 404)."""
+    """[from_slug, to_slug_or_None] for EVERY once-published card whose page is gone (merged into another event, or withdrawn).
+    to_slug = the nearest ancestor in the merged_into chain whose card is published now; None = no published ancestor
+    (build.py then sends the URL to the day / date page). Never a 404 for a URL that was once live."""
     out = []
     parent = {r[0]: r[1] for r in db.execute('select id, merged_into from events where merged_into is not null')}
-    for r in db.execute("select event_id, slug from cards where status='merged' and slug is not null and first_published is not null"):
-        x, seen = r['event_id'], set()
-        while x in parent and x not in seen: seen.add(x); x = parent[x]
-        to = pub_slugs.get(x)
-        if to and to != r['slug']: out.append([r['slug'], to])
-    return sorted(out)
+    live = set(pub_slugs.values())
+    for r in db.execute("select event_id, slug from cards where status in ('merged','withheld') and slug is not null and first_published is not null"):
+        if r['slug'] in live: continue                          # republished under the same slug
+        x, seen, to = r['event_id'], {r['event_id']}, None
+        while x in parent:
+            x = parent[x]
+            if x in seen: break
+            seen.add(x)
+            if pub_slugs.get(x) and pub_slugs[x] != r['slug']: to = pub_slugs[x]; break
+        out.append([r['slug'], to])
+    # URLs that appear in the public corrections log (withdrawn / merged cards) but whose card row no longer carries that slug
+    have = {t[0] for t in out}
+    for en in (load_json(os.path.join(DATA, 'corrections.json'), {'entries': []}).get('entries') or []):
+        sl = en.get('slug')
+        if sl and sl not in have and sl not in live and re.match(r'\d{4}-\d\d-\d\d-', sl): out.append([sl, None]); have.add(sl)
+    return sorted(out, key=lambda t: t[0])

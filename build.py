@@ -475,7 +475,7 @@ def header(lang, key):
 def footer(lang, key):
     U = ui.UI[lang]
     return ('<footer class="f"><div class="in"><p>%s</p><p>%s</p><p class="fl"><a href="%s">%s</a> · <a href="%s">%s</a> · <a href="%s">%s</a> · <a href="%s">%s</a> · <a href="%s">%s</a> · <a href="%s">%s</a> · <a href="%s">%s</a> · <a href="%s" rel="nofollow">%s</a> · <a href="/sitemap.xml">sitemap.xml</a> · <a href="%s">RSS</a> · <a href="https://t.me/twoversions_war" rel="noopener">Telegram</a></p><p class="fl">%s<a href="%s">%s</a></p><p class="sup-f"><a class="sup-btn" href="%s?from=footer">%s</a></p></div></footer>') % (
-        e(U['footer_disclaimer']), e(U['footer_base'].format(collected=collected_text(lang))), path(lang, ('about',)), e(U['nav_about']), path(lang, ('methodology',)), e(methodology.M[lang]['nav']), path(lang, ('corrections',)), e(U['footer_corr']),
+        e(U['footer_disclaimer']), e((U['footer_base'] if key and key[0] in ('home', 'days', 'day') else U['footer_base_nd']).format(collected=collected_text(lang))), path(lang, ('about',)), e(U['nav_about']), path(lang, ('methodology',)), e(methodology.M[lang]['nav']), path(lang, ('corrections',)), e(U['footer_corr']),
         path(lang, ('regions',)), e(U['nav_regions']), path(lang, ('topics',)), e(TOPIC_UI[lang]['nav_topics']), path(lang, ('map',)), e(MAP_UI[lang]['nav_map']), path(lang, ('divergence',)), e(DIV_UI[lang]['nav']), e(mailto(lang, key)), e(U['corr_report']), rss_path(lang), (('<a href="%s">%s</a> · ' % (path(lang, ('weeks',)), e(WEEK_UI[lang]['h1']))) if WEEKS else ''), path(lang, ('glossary',)), e(GLOSS_UI[lang]['h1']), path(lang, ('support',)), e(SUPPORT_UI[lang]['btn']))
 
 def crumbs(lang, items):
@@ -717,7 +717,8 @@ def build_event(lang, ev):
     sim_ids = set(id(x) for x in similar)
     sim_html = ('<section class="similar" aria-labelledby="sim"><h2 id="sim">%s</h2><ul class="evlist">%s</ul></section>' % (e(SIM_H[lang]), ''.join(li(x) for x in similar))) if similar else ''
     related_all = [x for x in LISTING if x['region'] == ev['region'] and x is not ev]
-    near = set(id(x) for x in sorted([x for x in related_all if id(x) not in sim_ids], key=lambda x: (abs((x['start'] - ev['start']).days), str(x['id'])))[:RELATED_N])
+    lim_ = ev['start'] + dt.timedelta(days=1)       # not-newer cards first (see similar_events): new cards do not rewrite older pages
+    near = set(id(x) for x in sorted([x for x in related_all if id(x) not in sim_ids], key=lambda x: (x['start'] > lim_, abs((x['start'] - ev['start']).days), str(x['id'])))[:RELATED_N])
     related = [x for x in related_all if id(x) in near]          # newest first, like the full list
     rel_html = ''
     if related:
@@ -792,8 +793,9 @@ def hub_links(lang, ev):
         '<a href="%s">%s</a>' % (path(lang, ('topic', t['slug'])), e(topic_name(lang, t))) for t in hs))
 
 def topic_pills(lang, cur=None):
-    return '<ul class="pills">%s</ul>' % ''.join('<li><a href="%s">%s <small class="meta">%d</small></a></li>' % (
-        path(lang, ('topic', t['slug'])), e(topic_name(lang, t)), len(TOPIC_EVS[t['slug']])) for t in HUBS if t is not cur)
+    # counts only on the home page; on hub pages they would change every hub page whenever any hub gets a new card
+    return '<ul class="pills">%s</ul>' % ''.join('<li><a href="%s">%s%s</a></li>' % (
+        path(lang, ('topic', t['slug'])), e(topic_name(lang, t)), '' if cur is not None else ' <small class="meta">%d</small>' % len(TOPIC_EVS[t['slug']])) for t in HUBS if t is not cur)
 
 def build_topics(lang):
     U = ui.UI[lang]; TU = TOPIC_UI[lang]; key = ('topics',)
@@ -1060,18 +1062,26 @@ def similar_events(ev, n=SIM_N):
         if x['region'] == ev['region'] and ev['region'] != 'ukraine-wide': top += 1
         if top < 1.5: continue
         scored.append((top + 2.0 / (1 + d / 2), top, x['start'], str(x['id']), x))
+    # Stability: a card links only to cards that are not newer than itself + 1 day, so a freshly published card never rewrites the pages of older
+    # cards (otherwise every run would change hundreds of already indexed pages). Newer cards are used only when too few older ones qualify,
+    # and then the NEAREST newer ones (a later card never displaces an earlier one).
+    lim = ev['start'] + dt.timedelta(days=1)
     scored.sort(key=lambda r: (-r[0], -r[2].toordinal(), r[3]))
-    out = [r[4] for r in scored if r[1] >= 2][:n]
+    past = [r for r in scored if r[2] <= lim]
+    fut = sorted([r for r in scored if r[2] > lim], key=lambda r: (r[2], r[3]))
+    out = [r[4] for r in past if r[1] >= 2][:n]
     if len(out) < SIM_MIN:                       # weaker matches (one shared headline word + same place word) only to reach the minimum
-        out += [r[4] for r in scored if r[1] < 2][:SIM_MIN - len(out)]
+        out += [r[4] for r in past if r[1] < 2][:SIM_MIN - len(out)]
+    if len(out) < SIM_MIN:
+        out += [r[4] for r in fut][:SIM_MIN - len(out)]
     if len(out) < SIM_MIN:                       # still short: fill with the nearest-in-time cards of the same region (never empty on a card page)
         have = set(id(x) for x in out)
         pool = [x for x in LISTING if x is not ev and id(x) not in have and x['region'] == ev['region']]
-        pool.sort(key=lambda x: (abs((x['start'] - ev['start']).days), -x['start'].toordinal(), str(x['id'])))
+        pool.sort(key=lambda x: (x['start'] > lim, abs((x['start'] - ev['start']).days), -x['start'].toordinal(), str(x['id'])))
         out += pool[:SIM_MIN - len(out)]
     return out
 REGION_PAGE = 30          # region pages are paginated: /lang/region/k/, /lang/region/k/page/2/, ...
-REL_ALL = {'ru': 'Все события региона «{r}» ({n})', 'uk': 'Усі події регіону «{r}» ({n})', 'en': 'All events in “{r}” ({n})'}
+REL_ALL = {'ru': 'Все события региона «{r}»', 'uk': 'Усі події регіону «{r}»', 'en': 'All events in “{r}”'}   # no running count: it would change every card page of the region on each new event
 PAGE_WORD = {'ru': ('страница %d', 'Страницы'), 'uk': ('сторінка %d', 'Сторінки'), 'en': ('page %d', 'Pages')}
 def build_region(lang, k):
     U = ui.UI[lang]; rname = region_name(lang, k)
@@ -1113,7 +1123,7 @@ def build_date(lang, d):
     U = ui.UI[lang]; key = ('date', d.isoformat()); dn = fmt_day(lang, d)
     evs = [x for x in LISTING if x['start'] == d]
     cr_html, cr_ld = crumbs(lang, [(U['dates_h1'], ('dates',)), (dn, key)])
-    others = ''.join('<li><a href="%s">%s</a></li>' % (path(lang, ('date', o.isoformat())), e(fmt_day(lang, o))) for o in DAYS if o != d)
+    others = ''.join('<li><a href="%s">%s</a></li>' % (path(lang, ('date', o.isoformat())), e(fmt_day(lang, o))) for o in DAYS if o != d and abs((o - d).days) <= 10)
     body = '%s\n<h1>%s</h1>\n<p class="lede">%s</p>\n<ul class="evlist">\n%s\n</ul>\n<h2>%s</h2><ul class="pills">%s</ul>' % (
         cr_html, e(U['date_h1'].format(d=dn)), e(U['start_note']), '\n'.join(event_li(lang, x, False, 'h2') for x in evs), e(U['other_dates']), others)
     titles = '; '.join(content(lang, x)['t'] for x in evs)
@@ -1659,8 +1669,8 @@ def build_sitemap():
     for l, k in PAGES:
         if k not in seen and k[0] not in NOINDEX_KEYS: seen.add(k); keys.append(k)
     out = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">']
-    def entry(loc, alts, xd):
-        s = ['<url>', '<loc>%s</loc>' % e(loc), '<lastmod>%s</lastmod>' % MODIFIED]
+    def entry(loc, alts, xd, lm=None):
+        s = ['<url>', '<loc>%s</loc>' % e(loc), '<lastmod>%s</lastmod>' % (lm or MODIFIED)]
         s += ['<xhtml:link rel="alternate" hreflang="%s" href="%s"/>' % (l, e(u)) for l, u in alts]
         s.append('<xhtml:link rel="alternate" hreflang="x-default" href="%s"/>' % e(xd)); s.append('</url>')
         return s
@@ -1669,8 +1679,10 @@ def build_sitemap():
     for k in keys:
         alts = [(l, absu(path(l, k))) for l in LANGS]
         xd = absu('/') if k[0] == 'home' else absu(path('en', k))
+        lm = None
+        if k[0] == 'event' and EV_BY_SLUG.get(k[1]) and EV_BY_SLUG[k[1]]['auto']: lm = event_times(EV_BY_SLUG[k[1]])[1][:10]    # real last change of the card, not the build date
         for l in LANGS:
-            out += entry(absu(path(l, k)), alts, xd); n += 1
+            out += entry(absu(path(l, k)), alts, xd, lm); n += 1
     out.append('</urlset>')
     write('/sitemap.xml', '\n'.join(out) + '\n')
     return n
@@ -1726,9 +1738,19 @@ def build_redirects():
     except (OSError, ValueError): data = {}
     live = {ev['slug'] for ev in EV}
     m = {}
+    dayset, digest = set(DAYS), set(DIGEST_DAYS)
     for frm, to in data.get('redirects') or []:
-        if frm in live or to not in live: continue
-        for lang in LANGS: m[path(lang, ('event', frm))] = path(lang, ('event', to))
+        if frm in live: continue
+        for lang in LANGS:
+            if to and to in live: tgt = path(lang, ('event', to))
+            else:                                   # no published card to point at: the day summary / date page of the card's date, else the date index
+                try: d = dt.date.fromisoformat(frm[:10])
+                except ValueError: d = None
+                tgt = path(lang, ('day', d)) if d in digest else path(lang, ('date', d)) if d in dayset else path(lang, ('dates',))
+            m[path(lang, ('event', frm))] = tgt
+    for t in topics.TOPICS:                          # a topic hub that fell below MIN_CARDS has no page now: send its URL to the topic index (no 404 flapping)
+        if t['slug'] not in HUB_BY_SLUG:
+            for lang in LANGS: m[path(lang, ('topic', t['slug']))] = path(lang, ('topics',))
     write('/assets/redirects.json', json.dumps(m, ensure_ascii=False, sort_keys=True, separators=(',', ':')))
     n = 0
     for pth in m:

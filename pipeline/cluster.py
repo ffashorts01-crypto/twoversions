@@ -260,7 +260,11 @@ def run_merge(db, llm, run_id, dry=False):
             # safety: refuse to merge events whose dates are > 3 days apart
             rows = [db.execute('select first_art,last_art from events where id=?', (x,)).fetchone() for x in gid]
             if (max(dt.datetime.fromisoformat(r[0]) for r in rows) - min(dt.datetime.fromisoformat(r[1]) for r in rows)).days > 3: continue
-            win = max(gid, key=lambda x: (x in editor, db.execute('select count(*) from event_articles where event_id=?', (x,)).fetchone()[0]))
+            # an already published (indexed) card is never folded into an unpublished event: if one member has a published page it is the winner;
+            # two published pages are left alone here (pipeline/dedup.py handles published pairs, with a confirming call and a 301 to a live page)
+            pubd = {x for x in gid if db.execute("select 1 from cards where event_id=? and first_published is not null and status='published'", (x,)).fetchone()}
+            if len(pubd) >= 2: continue
+            win = max(pubd or gid, key=lambda x: (x in editor, db.execute('select count(*) from event_articles where event_id=?', (x,)).fetchone()[0]))
             for x in gid:
                 if x == win: continue
                 db.execute('update event_articles set event_id=?, rel=NULL where event_id=?', (win, x))
